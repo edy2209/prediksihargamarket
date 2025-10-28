@@ -15,13 +15,19 @@ class QuantTradingStrategy:
     def __init__(self, pair="EURUSD=X"):
         self.pair = pair
         self.data = None
+        self.data_daily = None
         self.features = None
         self.scaler = StandardScaler()
+        self.trend_bias = None  # 'BUY_ONLY' or 'SELL_ONLY'
         
     def download_data(self, period="1mo"):
         """Download data forex"""
         print(f"📥 Mengambil data {self.pair} untuk periode {period} (5min interval)...")
         raw_data = yf.download(self.pair, period=period, interval="5m")
+        
+        # Download data daily untuk SMA 8 filter
+        print(f"📥 Mengambil data daily untuk SMA 8 filter...")
+        raw_data_daily = yf.download(self.pair, period="3mo", interval="1d")
         
         # Handle MultiIndex columns from yfinance
         if isinstance(raw_data.columns, pd.MultiIndex):
@@ -29,12 +35,35 @@ class QuantTradingStrategy:
         
         self.data = raw_data.reset_index()
         
+        # Handle daily data
+        if isinstance(raw_data_daily.columns, pd.MultiIndex):
+            raw_data_daily.columns = raw_data_daily.columns.droplevel(1)
+        
+        self.data_daily = raw_data_daily.reset_index()
+        if 'Adj Close' in self.data_daily.columns and 'Close' not in self.data_daily.columns:
+            self.data_daily['Close'] = self.data_daily['Adj Close']
+        
+        # Calculate SMA 8 on daily data
+        self.data_daily['SMA_8'] = self.data_daily['Close'].rolling(window=8).mean()
+        
+        # Determine trend bias
+        current_price_daily = self.data_daily['Close'].iloc[-1]
+        sma8_daily = self.data_daily['SMA_8'].iloc[-1]
+        
+        if current_price_daily > sma8_daily:
+            self.trend_bias = 'BUY_ONLY'
+            print(f"🟢 TREND FILTER: Harga {current_price_daily:.5f} > SMA8 {sma8_daily:.5f} = FOKUS BUY SAJA")
+        else:
+            self.trend_bias = 'SELL_ONLY'
+            print(f"🔴 TREND FILTER: Harga {current_price_daily:.5f} < SMA8 {sma8_daily:.5f} = FOKUS SELL SAJA")
+        
         # Ensure we have the required columns
         required_cols = ['Date', 'Open', 'High', 'Low', 'Close']
         if 'Adj Close' in self.data.columns and 'Close' not in self.data.columns:
             self.data['Close'] = self.data['Adj Close']
         
-        print(f"✅ Data berhasil diambil: {len(self.data)} hari")
+        print(f"✅ Data 5min berhasil diambil: {len(self.data)} candle")
+        print(f"✅ Data daily berhasil diambil: {len(self.data_daily)} hari")
         return self.data
     
     def calculate_technical_indicators(self):
@@ -442,82 +471,150 @@ class QuantTradingStrategy:
         print(f"\n💡 PANDUAN TRADING LENGKAP:")
         print("="*55)
         
-        # BULLISH ENTRY RECOMMENDATION
-        print(f"📈 STRATEGI BELI (BUY):")
-        print(f"   🎯 Masuk Beli di: {current_price + (atr * 0.5):.5f}")
-        print(f"   🎯 Atau tunggu breakout di: {current_price + (atr * 1.0):.5f}")
-        print(f"   🛑 Cut Loss di: {support_level:.5f}")
-        print(f"   🎉 Ambil Profit 1: {current_price + (atr * 2.0):.5f} (tutup setengah)")
-        print(f"   🎉 Ambil Profit 2: {resistance_level:.5f} (tutup sisanya)")
+        # Apply trend filter
+        if self.trend_bias == 'BUY_ONLY':
+            print(f"🟢 TREND FILTER: HANYA FOKUS BUY - Harga di atas SMA 8 daily")
+            print(f"❌ SELL/SHORT DISABLED - Melawan trend utama")
+            
+            # BULLISH ENTRY RECOMMENDATION
+            print(f"\n📈 STRATEGI BELI (BUY) - DIREKOMENDASIKAN:")
+            print(f"   🎯 Masuk Beli di: {current_price + (atr * 0.5):.5f}")
+            print(f"   🎯 Atau tunggu breakout di: {current_price + (atr * 1.0):.5f}")
+            print(f"   🛑 Cut Loss di: {support_level:.5f}")
+            print(f"   🎉 Ambil Profit 1: {current_price + (atr * 2.0):.5f} (tutup setengah)")
+            print(f"   🎉 Ambil Profit 2: {resistance_level:.5f} (tutup sisanya)")
+            
+        elif self.trend_bias == 'SELL_ONLY':
+            print(f"🔴 TREND FILTER: HANYA FOKUS SELL - Harga di bawah SMA 8 daily")
+            print(f"❌ BUY/LONG DISABLED - Melawan trend utama")
+            
+            # Show disabled buy strategy
+            print(f"\n📈 STRATEGI BELI (BUY) - TIDAK DIREKOMENDASIKAN:")
+            print(f"   ❌ SKIP - Melawan trend daily")
+        else:
+            # Normal case when no trend bias
+            print(f"📈 STRATEGI BELI (BUY):")
+            print(f"   🎯 Masuk Beli di: {current_price + (atr * 0.5):.5f}")
+            print(f"   🎯 Atau tunggu breakout di: {current_price + (atr * 1.0):.5f}")
+            print(f"   🛑 Cut Loss di: {support_level:.5f}")
+            print(f"   🎉 Ambil Profit 1: {current_price + (atr * 2.0):.5f} (tutup setengah)")
+            print(f"   🎉 Ambil Profit 2: {resistance_level:.5f} (tutup sisanya)")
         
-        # Calculate risk/reward
-        entry_price = current_price + (atr * 0.5)
-        stop_loss = support_level
-        take_profit = current_price + (atr * 2.0)
-        risk = entry_price - stop_loss
-        reward = take_profit - entry_price
-        rr_ratio = reward / risk if risk > 0 else 0
-        
-        print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio:.1f}")
-        print(f"   📏 Jarak Risiko: {risk * 10000:.0f} pips")
-        
-        # Entry conditions
-        print(f"   ✅ Beli KALAU:")
-        print(f"      • Harga naik di atas {current_price + (atr * 0.3):.5f}")
-        print(f"      • RSI naik dari {current_data['RSI']:.1f} ke atas 45")
-        print(f"      • MACD mulai naik")
-        print(f"      • Volume trading naik saat breakout")
+            # Calculate risk/reward for BUY (only if recommended)
+            if self.trend_bias == 'BUY_ONLY' or self.trend_bias is None:
+                entry_price = current_price + (atr * 0.5)
+                stop_loss = support_level
+                take_profit = current_price + (atr * 2.0)
+                risk = entry_price - stop_loss
+                reward = take_profit - entry_price
+                rr_ratio = reward / risk if risk > 0 else 0
+                
+                print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio:.1f}")
+                print(f"   📏 Jarak Risiko: {risk * 10000:.0f} pips")
+                
+                # Entry conditions
+                print(f"   ✅ Beli KALAU:")
+                print(f"      • Harga naik di atas {current_price + (atr * 0.3):.5f}")
+                print(f"      • RSI naik dari {current_data['RSI']:.1f} ke atas 45")
+                print(f"      • MACD mulai naik")
+                print(f"      • Volume trading naik saat breakout")
         
         print(f"\n" + "-"*55)
         
-        # BEARISH ENTRY RECOMMENDATION  
-        print(f"📉 STRATEGI JUAL (SELL):")
-        print(f"   🎯 Masuk Jual di: {current_price - (atr * 0.5):.5f}")
-        print(f"   🎯 Atau tunggu breakdown di: {current_price - (atr * 1.0):.5f}")
-        print(f"   🛑 Cut Loss di: {resistance_level:.5f}")
-        print(f"   🎉 Ambil Profit 1: {current_price - (atr * 2.0):.5f} (tutup setengah)")
-        print(f"   🎉 Ambil Profit 2: {support_level:.5f} (tutup sisanya)")
-        
-        # Calculate risk/reward for short
-        entry_price_short = current_price - (atr * 0.5)
-        stop_loss_short = resistance_level
-        take_profit_short = current_price - (atr * 2.0)
-        risk_short = stop_loss_short - entry_price_short
-        reward_short = entry_price_short - take_profit_short
-        rr_ratio_short = reward_short / risk_short if risk_short > 0 else 0
-        
-        print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio_short:.1f}")
-        print(f"   📏 Jarak Risiko: {risk_short * 10000:.0f} pips")
-        
-        # Entry conditions
-        print(f"   ✅ Jual KALAU:")
-        print(f"      • Harga turun di bawah {current_price - (atr * 0.3):.5f}")
-        print(f"      • RSI turun dari {current_data['RSI']:.1f} ke bawah 55")
-        print(f"      • MACD mulai turun")
-        print(f"      • Volume trading naik saat breakdown")
-        
-        # Market timing recommendation for intraday
-        print(f"\n⏰ WAKTU TERBAIK TRADING:")
-        if prediction['ensemble_change_pct'] > 0.02:  # Lower threshold for 5min data
-            print(f"   🟢 SANGAT BAGUS BUAT BELI")
-            print(f"   📅 Tunggu harga turun dulu ke: {current_price - (atr * 0.1):.5f}")
-            print(f"   ⏱️  Pegang sekitar: 30-60 menit")
-        elif prediction['ensemble_change_pct'] < -0.02:
-            print(f"   🔴 SANGAT BAGUS BUAT JUAL") 
-            print(f"   📅 Tunggu harga naik dulu ke: {current_price + (atr * 0.1):.5f}")
-            print(f"   ⏱️  Pegang sekitar: 30-60 menit")
+        # BEARISH ENTRY RECOMMENDATION with trend filter
+        if self.trend_bias == 'SELL_ONLY':
+            print(f"📉 STRATEGI JUAL (SELL) - DIREKOMENDASIKAN:")
+            print(f"   🎯 Masuk Jual di: {current_price - (atr * 0.5):.5f}")
+            print(f"   🎯 Atau tunggu breakdown di: {current_price - (atr * 1.0):.5f}")
+            print(f"   🛑 Cut Loss di: {resistance_level:.5f}")
+            print(f"   🎉 Ambil Profit 1: {current_price - (atr * 2.0):.5f} (tutup setengah)")
+            print(f"   🎉 Ambil Profit 2: {support_level:.5f} (tutup sisanya)")
+            
+        elif self.trend_bias == 'BUY_ONLY':
+            print(f"📉 STRATEGI JUAL (SELL) - TIDAK DIREKOMENDASIKAN:")
+            print(f"   ❌ SKIP - Melawan trend daily") 
         else:
-            print(f"   🟡 PASAR SIDEWAYS - Pakai strategi scalping")
-            print(f"   📅 Beli dekat support: {support_level:.5f}")
-            print(f"   📅 Jual dekat resistance: {resistance_level:.5f}")
-            print(f"   ⏱️  Pegang sekitar: 15-30 menit")
+            print(f"📉 STRATEGI JUAL (SELL):")
+            print(f"   🎯 Masuk Jual di: {current_price - (atr * 0.5):.5f}")
+            print(f"   🎯 Atau tunggu breakdown di: {current_price - (atr * 1.0):.5f}")
+            print(f"   🛑 Cut Loss di: {resistance_level:.5f}")
+            print(f"   🎉 Ambil Profit 1: {current_price - (atr * 2.0):.5f} (tutup setengah)")
+            print(f"   🎉 Ambil Profit 2: {support_level:.5f} (tutup sisanya)")
         
-        # Position sizing recommendation for intraday
+            # Calculate risk/reward for SELL (only if recommended)
+            if self.trend_bias == 'SELL_ONLY' or self.trend_bias is None:
+                entry_price_short = current_price - (atr * 0.5)
+                stop_loss_short = resistance_level
+                take_profit_short = current_price - (atr * 2.0)
+                risk_short = stop_loss_short - entry_price_short
+                reward_short = entry_price_short - take_profit_short
+                rr_ratio_short = reward_short / risk_short if risk_short > 0 else 0
+                
+                print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio_short:.1f}")
+                print(f"   📏 Jarak Risiko: {risk_short * 10000:.0f} pips")
+                
+                # Entry conditions
+                print(f"   ✅ Jual KALAU:")
+                print(f"      • Harga turun di bawah {current_price - (atr * 0.3):.5f}")
+                print(f"      • RSI turun dari {current_data['RSI']:.1f} ke bawah 55")
+                print(f"      • MACD mulai turun")
+                print(f"      • Volume trading naik saat breakdown")
+        
+        # Market timing recommendation with trend filter
+        print(f"\n⏰ WAKTU TERBAIK TRADING (DENGAN FILTER SMA 8):")
+        
+        if self.trend_bias == 'BUY_ONLY':
+            print(f"🟢 TREND DAILY: HANYA FOKUS BUY")
+            print(f"📊 FILTER: Harga di atas SMA 8 daily = Trend naik")
+            if prediction['ensemble_change_pct'] > 0.02:
+                print(f"   ✅ SANGAT BAGUS BUAT BELI - AI juga bilang naik!")
+                print(f"   📅 Tunggu pullback ke: {current_price - (atr * 0.1):.5f}")
+            elif prediction['ensemble_change_pct'] < -0.02:
+                print(f"   ⚠️  AI bilang turun, TAPI trend daily naik")
+                print(f"   📅 Tunggu pullback dalam ke: {current_price - (atr * 0.2):.5f}")
+                print(f"   💡 Ini bisa jadi peluang buy yang bagus!")
+            else:
+                print(f"   🟡 AI netral - Tetap fokus BUY saja")
+                print(f"   📅 Buy dekat support: {support_level:.5f}")
+            print(f"   ❌ JANGAN SELL - Melawan trend utama")
+            
+        elif self.trend_bias == 'SELL_ONLY':
+            print(f"🔴 TREND DAILY: HANYA FOKUS SELL")
+            print(f"📊 FILTER: Harga di bawah SMA 8 daily = Trend turun") 
+            if prediction['ensemble_change_pct'] < -0.02:
+                print(f"   ✅ SANGAT BAGUS BUAT JUAL - AI juga bilang turun!")
+                print(f"   📅 Tunggu bounce ke: {current_price + (atr * 0.1):.5f}")
+            elif prediction['ensemble_change_pct'] > 0.02:
+                print(f"   ⚠️  AI bilang naik, TAPI trend daily turun")
+                print(f"   📅 Tunggu bounce ke: {current_price + (atr * 0.2):.5f}")
+                print(f"   � Ini bisa jadi peluang sell yang bagus!")
+            else:
+                print(f"   � AI netral - Tetap fokus SELL saja")
+                print(f"   📅 Sell dekat resistance: {resistance_level:.5f}")
+            print(f"   ❌ JANGAN BUY - Melawan trend utama")
+            
+        print(f"   ⏱️  Hold time intraday: 30-60 menit")
+        
+        # Position sizing recommendation for intraday with trend filter
         print(f"\n💰 BERAPA LOT YANG AMAN:")
         print(f"   📊 Kalau modal $10,000:")
         print(f"      • Risiko per trading: $100 (biar aman karena sering trading)")
-        print(f"      • Lot untuk BELI: {100 / (risk * 100000):.2f} lots")
-        print(f"      • Lot untuk JUAL: {100 / (risk_short * 100000):.2f} lots")
+        
+        if self.trend_bias == 'BUY_ONLY':
+            if 'risk' in locals():  # Only show if buy is recommended
+                print(f"      • BUY lot size: {100 / (risk * 100000):.2f} lots ✅")
+            print(f"      • SELL lot size: TIDAK BOLEH ❌")
+        elif self.trend_bias == 'SELL_ONLY': 
+            print(f"      • BUY lot size: TIDAK BOLEH ❌")
+            if 'risk_short' in locals():  # Only show if sell is recommended
+                print(f"      • SELL lot size: {100 / (risk_short * 100000):.2f} lots ✅")
+        else:
+            # Normal case when no trend filter
+            if 'risk' in locals():
+                print(f"      • BUY lot size: {100 / (risk * 100000):.2f} lots")
+            if 'risk_short' in locals():
+                print(f"      • SELL lot size: {100 / (risk_short * 100000):.2f} lots")
+        
         print(f"   ⚠️  Sesuaikan sama modal kamu ya!")
         
         # Intraday specific tips
