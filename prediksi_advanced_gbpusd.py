@@ -66,6 +66,57 @@ class QuantTradingStrategy:
         print(f"✅ Data daily berhasil diambil: {len(self.data_daily)} hari")
         return self.data
     
+    def calculate_fibonacci_levels(self):
+        """Calculate Fibonacci retracement levels and multiple S/R zones"""
+        df = self.data.copy()
+        
+        # Get recent swing high and low (last 100 candles)
+        recent_data = df.tail(100)
+        swing_high = recent_data['High'].max()
+        swing_low = recent_data['Low'].min()
+        
+        # Calculate range
+        price_range = swing_high - swing_low
+        
+        # Fibonacci retracement levels (from low to high for uptrend)
+        fib_levels = {
+            'Fib_0': swing_low,
+            'Fib_236': swing_low + (price_range * 0.236),
+            'Fib_382': swing_low + (price_range * 0.382),
+            'Fib_50': swing_low + (price_range * 0.5),
+            'Fib_618': swing_low + (price_range * 0.618),
+            'Fib_786': swing_low + (price_range * 0.786),
+            'Fib_100': swing_high
+        }
+        
+        # Golden zone (0.5 - 0.618)
+        fib_levels['Golden_Zone_Low'] = fib_levels['Fib_50']
+        fib_levels['Golden_Zone_High'] = fib_levels['Fib_618']
+        
+        # Calculate multiple support levels (swing lows)
+        support_levels = df['Low'].rolling(window=20).min().tail(60).nsmallest(3).values
+        if len(support_levels) >= 3:
+            fib_levels['Support_1'] = support_levels[0]
+            fib_levels['Support_2'] = support_levels[1]
+            fib_levels['Support_3'] = support_levels[2]
+        else:
+            fib_levels['Support_1'] = swing_low
+            fib_levels['Support_2'] = swing_low
+            fib_levels['Support_3'] = swing_low
+        
+        # Calculate multiple resistance levels (swing highs)
+        resistance_levels = df['High'].rolling(window=20).max().tail(60).nlargest(3).values
+        if len(resistance_levels) >= 3:
+            fib_levels['Resistance_1'] = resistance_levels[0]
+            fib_levels['Resistance_2'] = resistance_levels[1]
+            fib_levels['Resistance_3'] = resistance_levels[2]
+        else:
+            fib_levels['Resistance_1'] = swing_high
+            fib_levels['Resistance_2'] = swing_high
+            fib_levels['Resistance_3'] = swing_high
+        
+        return fib_levels
+    
     def calculate_technical_indicators(self):
         """Hitung indikator teknikal seperti strategi Renaissance Technologies"""
         df = self.data.copy()
@@ -462,32 +513,61 @@ class QuantTradingStrategy:
         }
     
     def print_detailed_entry_recommendations(self, entry_points, prediction, current_data):
-        """Print detailed buy/sell entry recommendations"""
+        """Print detailed buy/sell entry recommendations with Fibonacci levels"""
         current_price = self.data['Close'].iloc[-1]
         atr = self.data['ATR'].iloc[-1]
         support_level = self.data['Support'].iloc[-1]
         resistance_level = self.data['Resistance'].iloc[-1]
         
-        print(f"\n💡 PANDUAN TRADING LENGKAP:")
+        # Calculate Fibonacci levels
+        fib_levels = self.calculate_fibonacci_levels()
+        
+        print(f"\n💡 PANDUAN TRADING LENGKAP (DENGAN FIBONACCI):")
         print("="*55)
+        
+        # Display Fibonacci levels
+        print(f"\n📊 FIBONACCI RETRACEMENT LEVELS:")
+        print(f"   • Fib 100%: {fib_levels['Fib_100']:.5f} (Swing High)")
+        print(f"   • Fib 78.6%: {fib_levels['Fib_786']:.5f}")
+        print(f"   • Fib 61.8%: {fib_levels['Fib_618']:.5f} 🌟 GOLDEN ZONE")
+        print(f"   • Fib 50%: {fib_levels['Fib_50']:.5f} 🌟 GOLDEN ZONE")
+        print(f"   • Fib 38.2%: {fib_levels['Fib_382']:.5f}")
+        print(f"   • Fib 23.6%: {fib_levels['Fib_236']:.5f}")
+        print(f"   • Fib 0%: {fib_levels['Fib_0']:.5f} (Swing Low)")
+        
+        print(f"\n📍 SUPPORT & RESISTANCE ZONES:")
+        print(f"   RESISTANCES:")
+        print(f"      • R1: {fib_levels['Resistance_1']:.5f} (Terkuat)")
+        print(f"      • R2: {fib_levels['Resistance_2']:.5f}")
+        print(f"      • R3: {fib_levels['Resistance_3']:.5f}")
+        print(f"   SUPPORTS:")
+        print(f"      • S1: {fib_levels['Support_1']:.5f} (Terkuat)")
+        print(f"      • S2: {fib_levels['Support_2']:.5f}")
+        print(f"      • S3: {fib_levels['Support_3']:.5f}")
         
         # Apply trend filter
         if self.trend_bias == 'BUY_ONLY':
-            print(f"🟢 TREND FILTER: HANYA FOKUS BUY - Harga di atas SMA 8 daily")
+            print(f"\n🟢 TREND FILTER: HANYA FOKUS BUY - Harga di atas SMA 8 daily")
             print(f"❌ SELL/SHORT DISABLED - Melawan trend utama")
             
-            # BULLISH ENTRY RECOMMENDATION
+            # BULLISH ENTRY RECOMMENDATION with Fibonacci
             print(f"\n📈 STRATEGI BELI (BUY) - DIREKOMENDASIKAN:")
-            print(f"   🎯 Masuk Beli di: {current_price + (atr * 0.5):.5f}")
-            print(f"   🎯 Atau tunggu breakout di: {current_price + (atr * 1.0):.5f}")
-            print(f"   🛑 Cut Loss di: {support_level:.5f}")
-            print(f"   🎉 Ambil Profit 1: {current_price + (atr * 2.0):.5f} (tutup setengah)")
-            print(f"   🎉 Ambil Profit 2: {resistance_level:.5f} (tutup sisanya)")
+            print(f"   🎯 ENTRY TERBAIK (Golden Zone):")
+            print(f"      • Fib 61.8%: {fib_levels['Fib_618']:.5f} (Entry utama)")
+            print(f"      • Fib 50%: {fib_levels['Fib_50']:.5f} (Entry alternatif)")
+            print(f"   📍 ENTRY SUPPORT ZONES:")
+            print(f"      • Support 1: {fib_levels['Support_1']:.5f} (Rekomendasi tinggi)")
+            print(f"      • Support 2: {fib_levels['Support_2']:.5f}")
+            print(f"      • Support 3: {fib_levels['Support_3']:.5f}")
+            print(f"   🛑 Cut Loss: Di bawah {fib_levels['Support_1']:.5f}")
+            print(f"   🎉 Take Profit:")
+            print(f"      • TP1: {fib_levels['Resistance_2']:.5f} (tutup 50%)")
+            print(f"      • TP2: {fib_levels['Resistance_1']:.5f} (tutup sisanya)")
             
-            # Calculate risk/reward for BUY
-            entry_price = current_price + (atr * 0.5)
-            stop_loss = support_level
-            take_profit = current_price + (atr * 2.0)
+            # Calculate risk/reward for BUY with Fibonacci
+            entry_price = fib_levels['Fib_618']  # Golden zone entry
+            stop_loss = fib_levels['Support_1'] - (atr * 0.5)
+            take_profit = fib_levels['Resistance_1']
             risk = entry_price - stop_loss
             reward = take_profit - entry_price
             rr_ratio = reward / risk if risk > 0 else 0
@@ -495,67 +575,146 @@ class QuantTradingStrategy:
             print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio:.1f}")
             print(f"   📏 Jarak Risiko: {risk * 10000:.0f} pips")
             
-            # Entry conditions
+            # Entry conditions with Fibonacci
             print(f"   ✅ Beli KALAU:")
-            print(f"      • Harga naik di atas {current_price + (atr * 0.3):.5f}")
+            print(f"      • Harga pullback ke Golden Zone (Fib 0.5-0.618)")
+            print(f"      • Harga reaksi di Support 1, 2, atau 3")
             print(f"      • RSI naik dari {current_data['RSI']:.1f} ke atas 45")
             print(f"      • MACD mulai naik")
-            print(f"      • Volume trading naik saat breakout")
+            print(f"      • Muncul bullish candlestick pattern")
             
             print(f"\n" + "-"*55)
             print(f"📉 STRATEGI JUAL (SELL) - TIDAK DIREKOMENDASIKAN:")
             print(f"   ❌ SKIP - Melawan trend daily")
             
         elif self.trend_bias == 'SELL_ONLY':
-            print(f"🔴 TREND FILTER: HANYA FOKUS SELL - Harga di bawah SMA 8 daily")
+            print(f"\n🔴 TREND FILTER: HANYA FOKUS SELL - Harga di bawah SMA 8 daily")
             print(f"❌ BUY/LONG DISABLED - Melawan trend utama")
             
             print(f"\n📈 STRATEGI BELI (BUY) - TIDAK DIREKOMENDASIKAN:")
             print(f"   ❌ SKIP - Melawan trend daily")
             
             print(f"\n" + "-"*55)
-            # BEARISH ENTRY RECOMMENDATION
+            # BEARISH ENTRY RECOMMENDATION with Fibonacci
             print(f"📉 STRATEGI JUAL (SELL) - DIREKOMENDASIKAN:")
-            print(f"   🎯 Masuk Jual di: {current_price - (atr * 0.5):.5f}")
-            print(f"   🎯 Atau tunggu breakdown di: {current_price - (atr * 1.0):.5f}")
-            print(f"   🛑 Cut Loss di: {resistance_level:.5f}")
-            print(f"   🎉 Ambil Profit 1: {current_price - (atr * 2.0):.5f} (tutup setengah)")
-            print(f"   🎉 Ambil Profit 2: {support_level:.5f} (tutup sisanya)")
+            print(f"   🎯 ENTRY TERBAIK (Golden Zone):")
+            print(f"      • Fib 61.8%: {fib_levels['Fib_618']:.5f} (Entry utama)")
+            print(f"      • Fib 50%: {fib_levels['Fib_50']:.5f} (Entry alternatif)")
+            print(f"   📍 ENTRY RESISTANCE ZONES:")
+            print(f"      • Resistance 1: {fib_levels['Resistance_1']:.5f} (Rekomendasi tinggi)")
+            print(f"      • Resistance 2: {fib_levels['Resistance_2']:.5f}")
+            print(f"      • Resistance 3: {fib_levels['Resistance_3']:.5f}")
+            print(f"   🛑 Cut Loss: Di atas {fib_levels['Resistance_1']:.5f}")
+            print(f"   🎉 Take Profit:")
+            print(f"      • TP1: {fib_levels['Support_2']:.5f} (tutup 50%)")
+            print(f"      • TP2: {fib_levels['Support_1']:.5f} (tutup sisanya)")
         
-        # Calculate risk/reward for short
-        entry_price_short = current_price - (atr * 0.5)
-        stop_loss_short = resistance_level
-        take_profit_short = current_price - (atr * 2.0)
-        risk_short = stop_loss_short - entry_price_short
-        reward_short = entry_price_short - take_profit_short
-        rr_ratio_short = reward_short / risk_short if risk_short > 0 else 0
+            # Calculate risk/reward for SELL with Fibonacci
+            entry_price_short = fib_levels['Fib_618']  # Golden zone entry
+            stop_loss_short = fib_levels['Resistance_1'] + (atr * 0.5)
+            take_profit_short = fib_levels['Support_1']
+            risk_short = stop_loss_short - entry_price_short
+            reward_short = entry_price_short - take_profit_short
+            rr_ratio_short = reward_short / risk_short if risk_short > 0 else 0
+            
+            print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio_short:.1f}")
+            print(f"   📏 Jarak Risiko: {risk_short * 10000:.0f} pips")
+            
+            # Entry conditions with Fibonacci
+            print(f"   ✅ Jual KALAU:")
+            print(f"      • Harga pullback ke Golden Zone (Fib 0.5-0.618)")
+            print(f"      • Harga reaksi di Resistance 1, 2, atau 3")
+            print(f"      • RSI turun dari {current_data['RSI']:.1f} ke bawah 55")
+            print(f"      • MACD mulai turun")
+            print(f"      • Muncul bearish candlestick pattern")
         
-        print(f"   📊 Risk/Reward Ratio: 1:{rr_ratio_short:.1f}")
-        print(f"   📏 Risk Distance: {risk_short * 10000:.0f} pips")
+        else:
+            # No trend bias - show both strategies with Fibonacci
+            print(f"\n📈 STRATEGI BELI (BUY):")
+            print(f"   🎯 Masuk Beli di Golden Zone: Fib 61.8% ({fib_levels['Fib_618']:.5f}) atau Fib 50% ({fib_levels['Fib_50']:.5f})")
+            print(f"   📍 ENTRY SUPPORT ZONES:")
+            print(f"      • Support 1: {fib_levels['Support_1']:.5f} (Rekomendasi tinggi)")
+            print(f"      • Support 2: {fib_levels['Support_2']:.5f}")
+            print(f"      • Support 3: {fib_levels['Support_3']:.5f}")
+            print(f"   🛑 Cut Loss: Di bawah {fib_levels['Support_1']:.5f}")
+            print(f"   🎉 Take Profit:")
+            print(f"      • TP1: {fib_levels['Resistance_2']:.5f} (tutup 50%)")
+            print(f"      • TP2: {fib_levels['Resistance_1']:.5f} (tutup sisanya)")
+            
+            # Calculate risk/reward for BUY with Fibonacci
+            if self.trend_bias == 'BUY_ONLY' or self.trend_bias is None:
+                entry_price = fib_levels['Fib_618']  # Golden zone entry
+                stop_loss = fib_levels['Support_1'] - (atr * 0.5)
+                take_profit = fib_levels['Resistance_1']
+                risk = entry_price - stop_loss
+                reward = take_profit - entry_price
+                rr_ratio = reward / risk if risk > 0 else 0
+                
+                print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio:.1f}")
+                print(f"   📏 Jarak Risiko: {risk * 10000:.0f} pips")
+                
+                # Entry conditions with Fibonacci
+                print(f"   ✅ Beli KALAU:")
+                print(f"      • Harga pullback ke Golden Zone (Fib 0.5-0.618)")
+                print(f"      • Harga reaksi di Support 1, 2, atau 3")
+                print(f"      • RSI naik dari {current_data['RSI']:.1f} ke atas 45")
+                print(f"      • MACD mulai naik")
+                print(f"      • Muncul bullish candlestick pattern")
         
-        # Entry conditions
-        print(f"   ✅ Jual KALAU:")
-        print(f"      • Harga turun di bawah {current_price - (atr * 0.3):.5f}")
-        print(f"      • RSI turun dari {current_data['RSI']:.1f} ke bawah 55")
-        print(f"      • MACD mulai turun")
-        print(f"      • Volume trading naik saat breakdown")
+            print(f"\n" + "-"*55)
+            
+            print(f"📉 STRATEGI JUAL (SELL):")
+            print(f"   🎯 Masuk Jual di Golden Zone: Fib 61.8% ({fib_levels['Fib_618']:.5f}) atau Fib 50% ({fib_levels['Fib_50']:.5f})")
+            print(f"   📍 ENTRY RESISTANCE ZONES:")
+            print(f"      • Resistance 1: {fib_levels['Resistance_1']:.5f} (Rekomendasi tinggi)")
+            print(f"      • Resistance 2: {fib_levels['Resistance_2']:.5f}")
+            print(f"      • Resistance 3: {fib_levels['Resistance_3']:.5f}")
+            print(f"   🛑 Cut Loss: Di atas {fib_levels['Resistance_1']:.5f}")
+            print(f"   🎉 Take Profit:")
+            print(f"      • TP1: {fib_levels['Support_2']:.5f} (tutup 50%)")
+            print(f"      • TP2: {fib_levels['Support_1']:.5f} (tutup sisanya)")
         
-        # Market timing recommendation with trend filter
-        print(f"\n⏰ WAKTU TERBAIK TRADING (DENGAN FILTER SMA 8):")
+            # Calculate risk/reward for SELL with Fibonacci
+            if self.trend_bias == 'SELL_ONLY' or self.trend_bias is None:
+                entry_price_short = fib_levels['Fib_618']  # Golden zone entry
+                stop_loss_short = fib_levels['Resistance_1'] + (atr * 0.5)
+                take_profit_short = fib_levels['Support_1']
+                risk_short = stop_loss_short - entry_price_short
+                reward_short = entry_price_short - take_profit_short
+                rr_ratio_short = reward_short / risk_short if risk_short > 0 else 0
+                
+                print(f"   📊 Perbandingan Risk vs Reward: 1:{rr_ratio_short:.1f}")
+                print(f"   📏 Jarak Risiko: {risk_short * 10000:.0f} pips")
+                
+                # Entry conditions with Fibonacci
+                print(f"   ✅ Jual KALAU:")
+                print(f"      • Harga pullback ke Golden Zone (Fib 0.5-0.618)")
+                print(f"      • Harga reaksi di Resistance 1, 2, atau 3")
+                print(f"      • RSI turun dari {current_data['RSI']:.1f} ke bawah 55")
+                print(f"      • MACD mulai turun")
+                print(f"      • Muncul bearish candlestick pattern")
+        
+        # Market timing recommendation with trend filter and Fibonacci
+        print(f"\n⏰ WAKTU TERBAIK TRADING (DENGAN FILTER SMA 8 & FIBONACCI):")
         
         if self.trend_bias == 'BUY_ONLY':
             print(f"🟢 TREND DAILY: HANYA FOKUS BUY")
             print(f"📊 FILTER: Harga di atas SMA 8 daily = Trend naik")
             if prediction['ensemble_change_pct'] > 0.02:
                 print(f"   ✅ SANGAT BAGUS BUAT BELI - AI juga bilang naik!")
-                print(f"   📅 Tunggu pullback ke: {current_price - (atr * 0.1):.5f}")
+                print(f"   📅 Tunggu pullback ke Golden Zone (Fib 50%-61.8%)")
+                print(f"      • Entry 1: {fib_levels['Fib_618']:.5f}")
+                print(f"      • Entry 2: {fib_levels['Fib_50']:.5f}")
             elif prediction['ensemble_change_pct'] < -0.02:
                 print(f"   ⚠️  AI bilang turun, TAPI trend daily naik")
-                print(f"   📅 Tunggu pullback dalam ke: {current_price - (atr * 0.2):.5f}")
+                print(f"   📅 Tunggu pullback dalam ke Support Zone")
+                print(f"      • Support 1: {fib_levels['Support_1']:.5f}")
+                print(f"      • Support 2: {fib_levels['Support_2']:.5f}")
                 print(f"   💡 Ini bisa jadi peluang buy yang bagus!")
             else:
                 print(f"   🟡 AI netral - Tetap fokus BUY saja")
-                print(f"   📅 Buy dekat support: {support_level:.5f}")
+                print(f"   📅 Buy dekat Support atau Golden Zone")
+                print(f"      • Golden Zone: {fib_levels['Fib_618']:.5f} - {fib_levels['Fib_50']:.5f}")
             print(f"   ❌ JANGAN SELL - Melawan trend utama")
             
         elif self.trend_bias == 'SELL_ONLY':
@@ -563,14 +722,19 @@ class QuantTradingStrategy:
             print(f"📊 FILTER: Harga di bawah SMA 8 daily = Trend turun") 
             if prediction['ensemble_change_pct'] < -0.02:
                 print(f"   ✅ SANGAT BAGUS BUAT JUAL - AI juga bilang turun!")
-                print(f"   📅 Tunggu bounce ke: {current_price + (atr * 0.1):.5f}")
+                print(f"   📅 Tunggu bounce ke Golden Zone (Fib 50%-61.8%)")
+                print(f"      • Entry 1: {fib_levels['Fib_618']:.5f}")
+                print(f"      • Entry 2: {fib_levels['Fib_50']:.5f}")
             elif prediction['ensemble_change_pct'] > 0.02:
                 print(f"   ⚠️  AI bilang naik, TAPI trend daily turun")
-                print(f"   📅 Tunggu bounce ke: {current_price + (atr * 0.2):.5f}")
-                print(f"   � Ini bisa jadi peluang sell yang bagus!")
+                print(f"   📅 Tunggu bounce ke Resistance Zone")
+                print(f"      • Resistance 1: {fib_levels['Resistance_1']:.5f}")
+                print(f"      • Resistance 2: {fib_levels['Resistance_2']:.5f}")
+                print(f"   💡 Ini bisa jadi peluang sell yang bagus!")
             else:
-                print(f"   � AI netral - Tetap fokus SELL saja")
-                print(f"   📅 Sell dekat resistance: {resistance_level:.5f}")
+                print(f"   🟡 AI netral - Tetap fokus SELL saja")
+                print(f"   📅 Sell dekat Resistance atau Golden Zone")
+                print(f"      • Golden Zone: {fib_levels['Fib_618']:.5f} - {fib_levels['Fib_50']:.5f}")
             print(f"   ❌ JANGAN BUY - Melawan trend utama")
             
         print(f"   ⏱️  Hold time intraday: 30-60 menit")
